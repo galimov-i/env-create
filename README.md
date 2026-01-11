@@ -1,6 +1,6 @@
-# PVC - Prompt Version Control
+# Envy - Environment Variable Manager
 
-**Git for Prompts** | A minimalistic CLI tool for local version control of text prompts
+**Git for Environment Variables** | A production-grade CLI tool for managing environment variables using SQLite with hierarchical profile inheritance
 
 ![Python 3](https://img.shields.io/badge/Python-3.7+-blue.svg)
 ![SQLite](https://img.shields.io/badge/SQLite-3-green.svg)
@@ -10,11 +10,13 @@
 
 ## 🚀 Key Features
 
-- **Single file architecture** — Everything in one `pvc.py` file
+- **Single file architecture** — Everything in one `envy.py` file
 - **Local SQLite database** — No external dependencies, no cloud sync needed
-- **Git-like workflow** — Familiar commands: `add`, `commit`, `log`, `get`, `list`
-- **Zero dependencies** — Uses only Python standard library (`sqlite3`, `argparse`, `datetime`)
-- **Lightweight & Fast** — Minimal overhead, instant operations
+- **Hierarchical profiles** — Profiles can inherit from parent profiles with recursive resolution
+- **Project-based organization** — Multiple projects with isolated profiles and variables
+- **Base64 encoding** — Values are encoded to prevent casual inspection
+- **Zero dependencies** — Uses only Python standard library (`sqlite3`, `argparse`, `base64`, `typing`)
+- **Production-ready** — Foreign key constraints, explicit transactions, error handling
 
 ---
 
@@ -22,174 +24,215 @@
 
 ### Download
 
-Download the `pvc.py` file to your project directory:
+Download the `envy.py` file to your project directory:
 
 ```bash
-curl -O https://example.com/pvc.py
+curl -O https://example.com/envy.py
 # or
-wget https://example.com/pvc.py
+wget https://example.com/envy.py
 ```
 
 ### Make Executable (Optional)
 
 ```bash
-chmod +x pvc.py
+chmod +x envy.py
 ```
 
-Now you can run it as `./pvc.py` or `python3 pvc.py`.
+Now you can run it as `./envy.py` or `python3 envy.py`.
 
 ---
 
 ## 📝 Usage Guide
 
-### Initialize Repository
+### Initialize Database
 
-Initialize a new PVC repository in the current directory:
+Initialize the SQLite database with the required schema:
 
 ```bash
-python3 pvc.py init
+python3 envy.py init
 ```
 
-This creates a `.pvc/` directory with a SQLite database.
+This creates `envy.db` in the current directory with tables for projects, profiles, and variables.
 
 ---
 
-### Add / Update Prompt
+### Set Variable
 
-Add a new prompt or update an existing one with a version message:
+Set or update an environment variable in a project and profile:
 
 ```bash
-python3 pvc.py add my-prompt "You are a helpful assistant. Please answer questions concisely." -m "v1"
+python3 envy.py set myproject DATABASE_URL "postgresql://localhost/mydb" --profile production
 ```
 
 **Command format:**
 ```bash
-python3 pvc.py add <prompt-name> "<prompt-text>" -m "<message>"
+python3 envy.py set <project> <key> <value> [--profile <name>]
 ```
 
 **Arguments:**
-- `<prompt-name>` — Unique identifier for your prompt
-- `<prompt-text>` — The actual prompt text (use quotes for multi-word prompts)
-- `-m, --message` — Version message/description (optional, defaults to timestamp)
+- `<project>` — Project name (creates if doesn't exist)
+- `<key>` — Environment variable key
+- `<value>` — Environment variable value (use quotes for spaces/special chars)
+- `--profile` — Profile name (optional, defaults to "default")
 
 **Examples:**
 
 ```bash
-# Simple addition
-python3 pvc.py add greeting "Hello, how can I help you?"
+# Set variable in default profile
+python3 envy.py set myapp API_KEY "secret123"
 
-# With custom message
-python3 pvc.py add system-prompt "You are an expert Python developer." -m "Initial version"
+# Set variable in specific profile
+python3 envy.py set myapp API_KEY "prod-secret" --profile production
 
-# Update existing prompt
-python3 pvc.py add greeting "Hello! Welcome to our service. How may I assist you today?" -m "More friendly version"
+# Update existing variable (upsert operation)
+python3 envy.py set myapp DATABASE_URL "postgresql://new-host/db" --profile staging
 ```
 
 ---
 
-### View History (Log)
+### Generate .env File
 
-See the version history for a specific prompt:
-
-```bash
-python3 pvc.py log my-prompt
-```
-
-**Output format:**
-```
-Version  | Date                | Message
----------|---------------------|------------------
-3        | 2024-01-15 14:30:00 | More friendly version
-2        | 2024-01-15 10:20:00 | Added emojis
-1        | 2024-01-14 16:45:00 | Initial version
-```
-
-View all prompts and their latest versions:
+Generate a `.env` file from a project profile with resolved inheritance:
 
 ```bash
-python3 pvc.py log
-```
-
----
-
-### Get Prompt Text
-
-Retrieve a specific version of a prompt:
-
-```bash
-# Get latest version
-python3 pvc.py get my-prompt
-
-# Get specific version
-python3 pvc.py get my-prompt -v 2
+python3 envy.py use myproject --profile production
 ```
 
 **Command format:**
 ```bash
-python3 pvc.py get <prompt-name> [-v <version-number>]
+python3 envy.py use <project> [--profile <name>] [--export]
 ```
+
+**Arguments:**
+- `<project>` — Project name
+- `--profile` — Profile name (optional, defaults to "default")
+- `--export` — Export flag (currently always exports to .env)
 
 **Examples:**
 
 ```bash
-# Latest version
-python3 pvc.py get greeting
+# Generate .env from default profile
+python3 envy.py use myapp
 
-# Specific version
-python3 pvc.py get greeting -v 1
+# Generate .env from specific profile
+python3 envy.py use myapp --profile production
+
+# The command generates .env file with all resolved variables
+# Output: "Generated .env with X variables."
+```
+
+**Output format (`.env` file):**
+```bash
+API_KEY="secret123"
+DATABASE_URL="postgresql://localhost/mydb"
+REDIS_URL="redis://localhost:6379"
 ```
 
 ---
 
-### List All Prompts
+### Compare Profiles (Audit)
 
-Show all prompts with their latest version info:
+Compare two profiles to see differences:
 
 ```bash
-python3 pvc.py list
+python3 envy.py audit myproject --compare production staging
 ```
 
-**Output:**
+**Command format:**
+```bash
+python3 envy.py audit <project> --compare <profile1> <profile2>
 ```
-Prompt Name      | Latest Version | Last Updated        | Latest Message
------------------|----------------|---------------------|------------------
-greeting         | 3              | 2024-01-15 14:30:00 | More friendly version
-system-prompt    | 1              | 2024-01-14 16:45:00 | Initial version
-my-prompt        | 2              | 2024-01-15 10:20:00 | Added features
+
+**Arguments:**
+- `<project>` — Project name
+- `--compare` — Two profile names to compare (required)
+
+**Output format:**
+```
+Differences between production and staging:
+Key                                     | production                     | staging
+---------------------------------------------------------------------------------------------------------
+API_KEY                                 | prod-secret-123                | staging-secret-456
+DATABASE_URL                            | postgresql://prod/db           | postgresql://staging/db
+```
+
+If no differences found:
+```
+No differences found between production and staging
 ```
 
 ---
 
 ## 🔄 Workflow Example
 
-Complete workflow from initialization to version management:
+Complete workflow from initialization to profile management:
 
 ```bash
-# 1. Initialize repository
-python3 pvc.py init
+# 1. Initialize database
+python3 envy.py init
 
-# 2. Add your first prompt
-python3 pvc.py add greeting "Hello!" -m "Initial greeting"
+# 2. Set variables in base profile
+python3 envy.py set myapp DATABASE_URL "postgresql://localhost/mydb" --profile base
+python3 envy.py set myapp REDIS_URL "redis://localhost:6379" --profile base
 
-# 3. Check what you have
-python3 pvc.py list
+# 3. Set variables in production profile (inherits from base)
+python3 envy.py set myapp DATABASE_URL "postgresql://prod-server/mydb" --profile production
+python3 envy.py set myapp API_KEY "prod-secret-key" --profile production
 
-# 4. Update the prompt
-python3 pvc.py add greeting "Hello! How can I help you today?" -m "More detailed greeting"
+# 4. Set variables in staging profile (inherits from base)
+python3 envy.py set myapp DATABASE_URL "postgresql://staging-server/mydb" --profile staging
+python3 envy.py set myapp API_KEY "staging-secret-key" --profile staging
 
-# 5. View version history
-python3 pvc.py log greeting
+# 5. Generate .env file for production
+python3 envy.py use myapp --profile production
+# Creates .env with: DATABASE_URL (from production), REDIS_URL (inherited from base), API_KEY (from production)
 
-# 6. Get a specific version (e.g., rollback to version 1)
-python3 pvc.py get greeting -v 1
+# 6. Compare profiles
+python3 envy.py audit myapp --compare production staging
+# Shows differences between production and staging
 
-# 7. Use the prompt in your script
-GREETING=$(python3 pvc.py get greeting)
-echo "$GREETING"
-
-# 8. Check all prompts
-python3 pvc.py list
+# 7. Use the .env file in your application
+source .env  # or use with docker-compose, etc.
 ```
+
+---
+
+## 🏗️ Architecture
+
+### Hierarchical Profile Inheritance
+
+Envy supports **hierarchical profile inheritance**:
+
+- **Projects** — Top-level containers
+- **Profiles** — Configuration sets within a project (can have parent profiles)
+- **Variables** — Key-value pairs stored per profile
+
+**Inheritance behavior:**
+- Child profiles inherit all variables from parent profiles
+- Child values override parent values for the same key
+- Resolution uses recursive SQL CTE to traverse the hierarchy
+- Variables are merged in order: root → parent → child (child overrides)
+
+**Example hierarchy:**
+```
+Project: myapp
+  ├─ Profile: base
+  │   ├─ DATABASE_URL="postgresql://localhost/mydb"
+  │   └─ REDIS_URL="redis://localhost:6379"
+  │
+  ├─ Profile: production (parent: base)
+  │   ├─ DATABASE_URL="postgresql://prod-server/mydb"  (overrides base)
+  │   └─ API_KEY="prod-secret-key"  (new variable)
+  │
+  └─ Profile: staging (parent: base)
+      ├─ DATABASE_URL="postgresql://staging-server/mydb"  (overrides base)
+      └─ API_KEY="staging-secret-key"  (new variable)
+```
+
+When resolving `production` profile:
+- `DATABASE_URL` comes from `production` (overrides base)
+- `REDIS_URL` comes from `base` (inherited)
+- `API_KEY` comes from `production` (new)
 
 ---
 
@@ -197,21 +240,37 @@ python3 pvc.py list
 
 | Command | Description | Example |
 |---------|-------------|---------|
-| `init` | Initialize PVC repository | `python3 pvc.py init` |
-| `add <name> <text> [-m <msg>]` | Add/update prompt with version | `python3 pvc.py add prompt "text" -m "v1"` |
-| `log [<name>]` | Show version history | `python3 pvc.py log greeting` |
-| `get <name> [-v <version>]` | Get prompt text (latest or specific version) | `python3 pvc.py get greeting -v 1` |
-| `list` | List all prompts with latest info | `python3 pvc.py list` |
+| `init` | Initialize the database | `python3 envy.py init` |
+| `set <proj> <key> <val> [--profile <name>]` | Set/update variable | `python3 envy.py set myapp API_KEY "secret" --profile prod` |
+| `use <proj> [--profile <name>]` | Generate .env file | `python3 envy.py use myapp --profile production` |
+| `audit <proj> --compare <p1> <p2>` | Compare two profiles | `python3 envy.py audit myapp --compare prod staging` |
+
+---
+
+## 🔒 Security Features
+
+- **Foreign key constraints** — Enabled on all database connections
+- **Explicit transactions** — All write operations use BEGIN/COMMIT/ROLLBACK
+- **Base64 encoding** — Variable values are encoded to prevent casual inspection
+- **Data integrity** — SQLite foreign keys ensure referential integrity
 
 ---
 
 ## 🛠️ Technical Details
 
-- **Database**: SQLite (`.pvc/pvc.db`)
+- **Database**: SQLite (`envy.db`)
 - **Python Version**: 3.7+
 - **Dependencies**: None (standard library only)
+  - `sqlite3` — Database operations
+  - `argparse` — CLI parsing
+  - `base64` — Value encoding
+  - `typing` — Type hints
 - **Storage**: Local only, no cloud sync
-- **File Size**: ~10-20 KB (single file)
+- **File Size**: ~10-15 KB (single file)
+- **Schema**: 
+  - `projects` — Project definitions
+  - `profiles` — Profile definitions (with parent_id for hierarchy)
+  - `variables` — Key-value pairs (base64 encoded)
 
 ---
 
