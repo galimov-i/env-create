@@ -26,6 +26,7 @@ SECURITY:
 
 import argparse
 import base64
+import re
 import sqlite3
 import sys
 from typing import Dict, List, Optional, Tuple
@@ -148,16 +149,43 @@ def get_or_create_profile(
 
 
 def set_variable(
-    project_name: str, key: str, value: str, profile_name: str = "default"
+    project_name: str, key: str, value: str, profile_name: str = "default", parent_profile: Optional[str] = None
 ) -> None:
     """Set a variable in the specified project and profile (upsert operation)."""
+    # Validate key (basic shell identifier rules)
+    if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', key):
+        print(f"Error: Invalid key '{key}'. Keys must be valid shell identifiers (alphanumeric + underscore, cannot start with digit).", file=sys.stderr)
+        sys.exit(1)
+
     try:
         with DBConnection() as conn:
             conn.execute("BEGIN")
             try:
                 # Get or create project and profile
                 project_id = get_or_create_project(conn, project_name)
-                profile_id = get_or_create_profile(conn, project_id, profile_name)
+                
+                # Resolve parent_id if provided
+                parent_id = None
+                if parent_profile:
+                    parent_cursor = conn.cursor()
+                    parent_cursor.execute(
+                        "SELECT id FROM profiles WHERE project_id = ? AND name = ?",
+                        (project_id, parent_profile)
+                    )
+                    parent_row = parent_cursor.fetchone()
+                    if not parent_row:
+                        print(f"Error: Parent profile '{parent_profile}' not found in project '{project_name}'", file=sys.stderr)
+                        sys.exit(1)
+                    parent_id = parent_row[0]
+
+                profile_id = get_or_create_profile(conn, project_id, profile_name, parent_id)
+                
+                # If parent_id was provided, update the profile's parent (in case it already existed)
+                if parent_id is not None:
+                     conn.execute(
+                        "UPDATE profiles SET parent_id = ? WHERE id = ?",
+                        (parent_id, profile_id)
+                    )
 
                 # Base64 encode value for basic obfuscation
                 encoded_value = base64.b64encode(value.encode('utf-8')).decode('utf-8')
@@ -213,14 +241,14 @@ def get_config(project_name: str, profile_name: str) -> Dict[str, str]:
         cursor.execute("""
             WITH RECURSIVE ancestor_path AS (
                 -- Base case: start with target profile
-                SELECT id, 0 AS depth
+                SELECT id, parent_id, 0 AS depth
                 FROM profiles
                 WHERE id = ?
                 
                 UNION ALL
                 
                 -- Recursive case: traverse up to parent
-                SELECT p.id, ap.depth + 1
+                SELECT p.id, p.parent_id, ap.depth + 1
                 FROM profiles p
                 INNER JOIN ancestor_path ap ON p.id = ap.parent_id
             )
@@ -244,6 +272,7 @@ def get_config(project_name: str, profile_name: str) -> Dict[str, str]:
         profile_order = {pid: idx for idx, pid in enumerate(profile_ids)}
         result: Dict[str, str] = {}
         
+        # Sort results in Python to ensure correct override order
         for profile_id, key, encoded_value in sorted(
             cursor.fetchall(), key=lambda x: profile_order[x[0]]
         ):
@@ -313,6 +342,7 @@ def main() -> None:
     set_parser.add_argument("key", help="Variable key")
     set_parser.add_argument("value", help="Variable value")
     set_parser.add_argument("--profile", default="default", help="Profile name (default: default)")
+    set_parser.add_argument("--parent", help="Parent profile name (for inheritance)")
 
     use_parser = subparsers.add_parser("use", help="Generate .env file from profile")
     use_parser.add_argument("project", help="Project name")
@@ -330,7 +360,7 @@ def main() -> None:
         if args.command == "init":
             init_database()
         elif args.command == "set":
-            set_variable(args.project, args.key, args.value, args.profile)
+            set_variable(args.project, args.key, args.value, args.profile, args.parent)
         elif args.command == "use":
             use_config(args.project, args.profile, args.export)
         elif args.command == "audit":
